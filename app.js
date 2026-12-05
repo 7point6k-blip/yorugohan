@@ -303,6 +303,7 @@ async function refresh(keepDraft) {
     S.error = e.message || "読み込めませんでした";
   }
   loading = false; render();
+  if (ROLE === "mom" && S.fresh) autoPush();
 }
 async function sendAll() {
   const ch = changes();
@@ -327,32 +328,58 @@ async function sendAll() {
 /* ---------- 通知（お母さん側） ---------- */
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const pushDone = () => { try { return localStorage.getItem("yorugohan-push") === "1"; } catch (e) { return false; } };
+const TOKEN_KEY = "yorugohan-token";      // この端末の通知の登録（前回サーバーに送ったもの）
+const TOKEN_AT_KEY = "yorugohan-token-at"; // それを送った時刻
 function swRegister() { return "serviceWorker" in navigator ? navigator.serviceWorker.register("./firebase-messaging-sw.js") : Promise.resolve(null); }
+/* 通知の登録（トークン）を取り、変わっていたら・しばらく送っていなければサーバーへ送る */
+async function syncPushToken(force) {
+  const reg = await swRegister();
+  await navigator.serviceWorker.ready;
+  const B = "https://www.gstatic.com/firebasejs/10.12.2/";
+  const [{ initializeApp, getApps }, M] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-messaging.js")]);
+  const app = getApps().length ? getApps()[0] : initializeApp(C.firebase);
+  const token = await M.getToken(M.getMessaging(app), { vapidKey: C.vapidKey, serviceWorkerRegistration: reg });
+  if (!token) throw new Error("通知の登録に失敗しました");
+  const last = ls.get(TOKEN_KEY), at = Number(ls.get(TOKEN_AT_KEY)) || 0;
+  if (force || token !== last || Date.now() - at > 3 * 864e5) {
+    await apiPost({ a: "register", token });
+    ls.set(TOKEN_KEY, token); ls.set(TOKEN_AT_KEY, Date.now());
+  }
+}
+/* ボタンから：許可をもらって登録する */
 async function enablePush() {
   S.push = "working"; render();
   try {
     if (!("serviceWorker" in navigator) || !("Notification" in window)) throw new Error("このスマホのブラウザでは通知が使えません");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error("通知が許可されませんでした。設定アプリ →「夜ご飯」→ 通知 から許可できます");
-    const reg = await swRegister();
-    await navigator.serviceWorker.ready;
-    const B = "https://www.gstatic.com/firebasejs/10.12.2/";
-    const [{ initializeApp }, M] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-messaging.js")]);
-    const token = await M.getToken(M.getMessaging(initializeApp(C.firebase)), { vapidKey: C.vapidKey, serviceWorkerRegistration: reg });
-    if (!token) throw new Error("通知の登録に失敗しました");
-    await apiPost({ a: "register", token });
-    try { localStorage.setItem("yorugohan-push", "1"); } catch (e) {}
+    if (perm !== "granted") throw new Error("通知が許可されていません。設定アプリ →「通知」→「夜ご飯」で許可してから、もう一度押してください");
+    await syncPushToken(true);
+    S.pushState = "ok"; if (S.server) S.server.momReady = true;
     toast("通知をオンにしました");
   } catch (e) {
+    S.pushState = "need";
     toast(e.message || "通知をオンにできませんでした");
   }
   S.push = "idle"; render();
 }
+/* 開いたとき：許可済みなら黙って登録を確認し、切れていたら自動で戻す。戻せなければボタンを出す */
+let pushChecking = false, pushCheckedAt = 0;
+async function autoPush() {
+  if (ROLE !== "mom" || pushChecking || !("serviceWorker" in navigator) || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") { S.pushState = "need"; render(); return; }
+  const lost = S.server && S.server.momReady === false; // サーバーに登録が残っていない
+  if (!lost && Date.now() - pushCheckedAt < 10 * 60e3) return;
+  pushChecking = true;
+  try { await syncPushToken(lost); S.pushState = "ok"; pushCheckedAt = Date.now(); if (lost && S.server) S.server.momReady = true; }
+  catch (e) { S.pushState = "need"; }
+  pushChecking = false; render();
+}
 function pushNotice() {
-  if (pushDone() && "Notification" in window && Notification.permission === "granted") return "";
   if (isIOS && !standalone) return `<div class="card notice"><b>通知を受け取るには</b><span>共有ボタン →「ホーム画面に追加」→ ホーム画面の「夜ご飯」から開き直してください</span></div>`;
-  return `<div class="card notice"><span>予定が変わったときに通知が届くようにします</span>
+  if (!("Notification" in window)) return "";
+  if (Notification.permission === "granted" && S.pushState !== "need") return "";
+  const denied = Notification.permission === "denied";
+  return `<div class="card notice"><span>${denied ? "通知が止まっています。設定アプリ →「通知」→「夜ご飯」で許可してから、下のボタンを押してください" : "予定が変わったときに通知が届くようにします"}</span>
     <button data-act="push" ${S.push === "working" ? "disabled" : ""}>${S.push === "working" ? "設定中…" : "通知をオンにする"}</button></div>`;
 }
 

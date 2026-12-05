@@ -1,14 +1,6 @@
-// アプリ本体を端末に保存して一瞬で開くため ＋ 閉じていても通知を受け取るためのファイル
-const CACHE = "yorugohan-v13";
+// アプリ本体を端末に保存して一瞬で開くため ＋ 閉じていても通知を受け取って表示するためのファイル
+const CACHE = "yorugohan-v14";
 const SHELL = ["./", "index.html", "app.js", "config.js", "timetable.js", "manifest.json", "img/plush.webp", "icons/icon-192.png", "icons/apple-touch-icon.png"];
-
-importScripts("./config.js");
-try {
-  importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
-  importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
-  firebase.initializeApp(self.APP_CONFIG.firebase);
-  firebase.messaging(); // 通知の表示とタップ時の移動はSDKが自動で行う
-} catch (e) {}
 
 /* ホーム画面のアイコンに赤いバッジ（届いた通知の数）を付ける。アプリを開くと0に戻る */
 const META = "ygmeta";
@@ -20,7 +12,37 @@ async function setBadge(n) {
     else if (self.navigator.clearAppBadge) await self.navigator.clearAppBadge();
   } catch (e) {}
 }
-self.addEventListener("push", (e) => { e.waitUntil(getBadge().then((n) => setBadge(n + 1))); });
+
+/* 通知が届いたら、アプリが開いていてもいなくても、毎回必ずその場で表示する。
+   （iPhoneは「届いたのに表示しなかった通知」が続くと、通知の登録を取り消してしまうため） */
+self.addEventListener("push", (e) => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (err) { try { p = { notification: { body: e.data.text() } }; } catch (err2) {} }
+  const n = p.notification || {}, d = p.data || {};
+  const link = (p.fcmOptions && p.fcmOptions.link) || n.click_action || d.link || "./";
+  const title = n.title || d.title || "夜ご飯";
+  const options = {
+    body: n.body || d.body || "予定が更新されました",
+    icon: n.icon || "icons/icon-192.png",
+    tag: "yorugohan-" + Date.now(), // 毎回別の通知として出す（前の通知に上書きされて音が鳴らない、を防ぐ）
+    data: { link },
+  };
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),
+    getBadge().then((c) => setBadge(c + 1)),
+  ]));
+});
+
+/* 通知をタップしたらアプリを開く（開いていればそれを前に出す） */
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.link) || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) if ("focus" in c) return c.focus();
+    return self.clients.openWindow ? self.clients.openWindow(url) : null;
+  }));
+});
+
 self.addEventListener("message", (e) => { if (e.data === "clear-badge") e.waitUntil(getBadge().then((n) => (n > 0 ? setBadge(0) : null))); });
 
 self.addEventListener("install", (e) => {
