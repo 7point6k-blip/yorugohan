@@ -111,7 +111,11 @@ function momChanges() {
   if (ROLE !== "mom") return 0;
   const t = todayIso();
   let n = (diff(t).dinner ? 1 : 0) + (diff(t).wake ? 1 : 0);
-  for (let i = 1; i <= 6; i++) { const f = diff(addDays(t, i)); n += (f.wake ? 1 : 0) + (f.dinner ? 1 : 0); }
+  for (let i = 1; i <= 6; i++) {
+    const d = addDays(t, i);
+    if (sayOf(d) || sayChanged(d)) { n += sayChanged(d) ? 1 : 0; continue; } // セリフの日は朝・夜を出さない
+    const f = diff(d); n += (f.wake ? 1 : 0) + (f.dinner ? 1 : 0);
+  }
   return n;
 }
 /* お母さん側：まだ見えない日に入れられた予定（印 q）は、見えるようになっても「変更」扱いにしない */
@@ -306,7 +310,7 @@ async function refresh(keepDraft) {
   if (loading) return; loading = true;
   try {
     const j = await apiGet();
-    setServer({ days: j.days || {}, defaults: j.defaults || {}, momReady: j.momReady, schema: j.schema || 1 }, keepDraft);
+    setServer({ days: j.days || {}, defaults: j.defaults || {}, momReady: j.momReady, schema: j.schema || 1, v: j.v || 2 }, keepDraft);
     S.loaded = true; S.error = ""; S.fresh = true;
     if (ROLE === "mom" && !S.seen) markSeen(); // 初めて開いたときは、今の内容を基準にする
     if (ROLE === "mom" && S.seen) absorbQuiet();
@@ -326,7 +330,7 @@ async function sendAll() {
   try {
     const res = await apiPost(payload);
     ls.set(DRAFT_KEY, null); S.draft = null;
-    setServer({ days: res.days, defaults: res.defaults || {}, momReady: res.momReady, schema: 2 }, false);
+    setServer({ days: res.days, defaults: res.defaults || {}, momReady: res.momReady, schema: 2, v: res.v || 2 }, false);
     if (res.quiet) toast("保存しました（お母さんにはまだ見えない日なので、通知はしていません）");
     else if (res.pushed) toast("お母さんに通知しました");
     else if (!res.momReady) toast("保存しました（お母さんのスマホで通知がまだオンになっていません）");
@@ -464,28 +468,57 @@ function dinnerCell(k, isBase) {
   const i = DINNER[k];
   return `<span class="c ${isBase ? "base" : ""}">${i.label}${i.sfx || ""}${i.sub ? `<small>${i.sub}</small>` : ""}${tag}</span>`;
 }
+const sayOf = (d) => ((data().days[d] || {}).say || "");
+function sayChanged(d) {
+  if (ROLE === "me" && S.draft && S.server) return ((S.draft.days[d] || {}).say || "") !== ((S.server.days[d] || {}).say || "");
+  if (ROLE === "mom" && S.seen && S.fresh) return ((S.server.days[d] || {}).say || "") !== ((S.seen.days[d] || {}).say || "");
+  return false;
+}
+function dayRow(d, me) {
+  const e = eff(d), tag = me ? "button" : "div", df = diff(d);
+  const was = (on, txt) => (on ? wasTag(txt) : "");
+  return `<${tag} class="row ${me ? "" : "static"} ${df.wake || df.dinner ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}>
+    <span class="d">${md(d)}${df.wake || df.dinner ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
+    <span class="cell ${df.wake ? "on" : ""}">${wakeCell(e.wake, e.wakeBase)}${df.wake ? was(true, wakeText(df.was.wake)) : ""}</span>
+    <span class="cell ${df.dinner ? "on" : ""}">${dinnerCell(e.dinner, e.dinnerBase)}${df.dinner ? was(true, dinnerText(df.was.dinner)) : ""}</span>
+    ${me ? `<span class="chev">›</span>` : ""}</${tag}>`;
+}
+/* 特別な日：連続して同じセリフの日はひとまとめにして、寝転がったいぬが1回だけしゃべる */
+function sayStage(text, n) {
+  return `<span class="saystage" style="--n:${Math.min(n, 6)}"><img class="lyingdog" src="img/dog-flat.webp" alt="" decoding="async" width="420" height="153"><span class="bubble">${esc(text)}</span></span>`;
+}
+function sayBlock(dates, text, me) {
+  const tag = me ? "button" : "div", n = dates.length, chg = dates.some(sayChanged);
+  return `<${tag} class="sayblock ${me ? "" : "static"} ${chg ? "chg" : ""}" style="--n:${n}" ${me ? `data-edit="${dates[0]}"` : ""}>
+    <span class="saydates">${dates.map((d) => `<span class="d">${md(d)}</span>`).join("")}${chg ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
+    ${sayStage(text, n)}
+    ${me ? `<span class="chev">›</span>` : ""}</${tag}>`;
+}
 const MOM_DAYS = 6, ME_DAYS = 13; // 先の予定：お母さんは6日先まで、自分は2週間先まで
 function weekList() {
-  const me = ROLE === "me", t = todayIso();
-  const idx = Array.from({ length: me ? ME_DAYS : MOM_DAYS }, (_, k) => k + 1);
-  const rows = idx.map((i) => {
-    const d = addDays(t, i), e = eff(d), tag = me ? "button" : "div", df = diff(d);
-    const was = (on, txt) => (on ? wasTag(txt) : "");
-    return `<${tag} class="row ${me ? "" : "static"} ${df.wake || df.dinner ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}>
-      <span class="d">${md(d)}${df.wake || df.dinner ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
-      <span class="cell ${df.wake ? "on" : ""}">${wakeCell(e.wake, e.wakeBase)}${df.wake ? was(true, wakeText(df.was.wake)) : ""}</span>
-      <span class="cell ${df.dinner ? "on" : ""}">${dinnerCell(e.dinner, e.dinnerBase)}${df.dinner ? was(true, dinnerText(df.was.dinner)) : ""}</span>
-      ${me ? `<span class="chev">›</span>` : ""}</${tag}>${me && i === MOM_DAYS ? `<div class="divider">ここから先はお母さんにまだ見えません（通知もされません）</div>` : ""}`;
-  }).join("");
+  const me = ROLE === "me", t = todayIso(), last = me ? ME_DAYS : MOM_DAYS;
+  let html = "", i = 1;
+  while (i <= last) {
+    const d = addDays(t, i), say = sayOf(d);
+    if (say) {
+      const run = [d];
+      // 同じセリフが続く日をまとめる（お母さんに見える範囲の境目では分ける）
+      while (i + run.length <= last && sayOf(addDays(t, i + run.length)) === say && !(me && i + run.length - 1 === MOM_DAYS)) run.push(addDays(t, i + run.length));
+      html += sayBlock(run, say, me);
+      i += run.length;
+    } else { html += dayRow(d, me); i++; }
+    if (me && i - 1 === MOM_DAYS) html += `<div class="divider">ここから先はお母さんにまだ見えません</div>`;
+  }
   return `<section class="card week ${me ? "" : "static"}">
-    <div class="head"><span>先の予定</span><span>朝</span><span>夜</span>${me ? "<span></span>" : ""}</div>${rows}
+    <div class="head"><span>先の予定</span><span>朝</span><span>夜</span>${me ? "<span></span>" : ""}</div>${html}
     ${me ? `<button class="linkbtn" data-act="base">基本の予定を設定${changes().defaults ? `<span class="newtag">未送信</span>` : ""}</button>` : ""}</section>`;
 }
 function sendBar() {
   const ch = changes(), n = ch.dates.length + (ch.defaults ? 1 : 0);
-  const blocked = S.server && S.server.schema !== 2;
-  const label = S.sending ? "送信中…" : blocked ? "Apps Scriptの更新が必要です" : n ? `お母さんに送信（${n}件）` : "すべて送信済み";
-  const items = ch.dates.map((d) => { const f = diff(d); return `${md(d).replace(/（.）/, "")}${f.wake && f.dinner ? "朝・夜" : f.wake ? "朝" : f.dinner ? "夜" : ""}`; });
+  const needV4 = S.server && (S.server.v || 2) < 4 && ch.dates.some(sayChanged);
+  const blocked = S.server && (S.server.schema !== 2 || needV4);
+  const label = S.sending ? "送信中…" : needV4 ? "いぬのセリフはApps Scriptの更新後に送れます" : blocked ? "Apps Scriptの更新が必要です" : n ? `お母さんに送信（${n}件）` : "すべて送信済み";
+  const items = ch.dates.map((d) => { const f = diff(d); return `${md(d).replace(/（.）/, "")}${sayChanged(d) ? "いぬ" : f.wake && f.dinner ? "朝・夜" : f.wake ? "朝" : f.dinner ? "夜" : ""}`; });
   if (ch.defaults) items.push("基本の予定");
   const note = n && !S.sending ? `<div class="sendnote"><span>未送信：${items.join("、")}</span><button data-act="discard">取り消す</button></div>` : "";
   return `<div class="sendbar">${note}<button data-act="send" ${n && !S.sending && !blocked ? "" : "disabled"}>${label}</button></div>`;
@@ -513,7 +546,14 @@ function renderSheet() {
   if (v.type === "day") {
     const x = S.draft.days[v.date], df = diff(v.date);
     head = `<h2>${ymd(v.date)}</h2>`;
-    body = `<div class="card ${df.wake ? "chg" : ""}"><p class="label"><span>朝（起床）</span>${df.wake ? wasTag(wakeText(df.was.wake)) : ""}</p>${wakePicker("d:" + v.date)}</div>
+    const say = (S.draft.days[v.date] || {}).say || "";
+    const sayCard = `<div class="card saycard"><p class="label"><span>いぬのセリフ</span><span class="d">朝・夜の代わりに表示</span></p>
+      <div class="saypreview">${sayStage(say || "…", 1)}</div>
+      <input id="sayText" class="sayinput" maxlength="12" placeholder="例：茨城" value="${esc(say)}" autocomplete="off">
+      <div class="sayrow"><span>この日から</span><span class="stepper"><button data-act="sayminus" aria-label="1日へらす">−</button><b id="sayDays">${S.sayDays || 1}</b><button data-act="sayplus" aria-label="1日ふやす">＋</button></span><span>日間</span></div>
+      <div class="sayactions">${say ? `<button class="ghost" data-act="sayclear" data-date="${v.date}">セリフをやめる</button>` : ""}<button class="primary" data-act="sayset" data-date="${v.date}">いぬに言わせる</button></div></div>`;
+    if (say) { body = sayCard; }
+    else body = sayCard + `<div class="card ${df.wake ? "chg" : ""}"><p class="label"><span>朝（起床）</span>${df.wake ? wasTag(wakeText(df.was.wake)) : ""}</p>${wakePicker("d:" + v.date)}</div>
       <div class="card ${df.dinner ? "chg" : ""}"><p class="label"><span>夜ご飯</span>${df.dinner ? wasTag(dinnerText(df.was.dinner)) : ""}</p>${dinnerPicker("d:" + v.date)}</div>
       ${x ? `<button class="ghost" data-act="reset" data-date="${v.date}">この日を基本の予定に戻す</button>` : ""}`;
   } else if (v.type === "periods") {
@@ -631,6 +671,19 @@ document.addEventListener("click", (e) => {
     case "base": S.view = { type: "base" }; render(); break;
     case "send": sendAll(); break;
     case "reset": delete S.draft.days[b.dataset.date]; saveDraft(); render(); break;
+    case "sayplus": S.sayDays = Math.min(14, (S.sayDays || 1) + 1); { const el = document.getElementById("sayDays"); if (el) el.textContent = S.sayDays; } break;
+    case "sayminus": S.sayDays = Math.max(1, (S.sayDays || 1) - 1); { const el = document.getElementById("sayDays"); if (el) el.textContent = S.sayDays; } break;
+    case "sayset": {
+      const text = (document.getElementById("sayText").value || "").trim();
+      if (!text) { toast("セリフを入れてください"); break; }
+      for (let k = 0; k < (S.sayDays || 1); k++) { const d = addDays(b.dataset.date, k); S.draft.days[d] = Object.assign({}, S.draft.days[d], { say: text }); }
+      S.sayDays = 1; saveDraft(); render(); break;
+    }
+    case "sayclear": {
+      const first = b.dataset.date, text = (S.draft.days[first] || {}).say;
+      for (let d = first; (S.draft.days[d] || {}).say === text; d = addDays(d, 1)) { delete S.draft.days[d].say; if (!Object.keys(S.draft.days[d]).length) delete S.draft.days[d]; }
+      saveDraft(); render(); break;
+    }
     case "discard": {
       if (!confirm("まだ送っていない変更を取り消して、送信済みの内容に戻しますか？")) break;
       S.draft = clone(S.server); saveDraft(); render(); toast("送信済みの内容に戻しました");
