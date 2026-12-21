@@ -485,7 +485,8 @@ function dayRow(d, me) {
 }
 /* 特別な日：連続して同じセリフの日はひとまとめにして、寝転がったいぬが1回だけしゃべる */
 function sayStage(text, n) {
-  return `<span class="saystage" style="--n:${Math.min(n, 6)}"><img class="lyingdog" src="img/dog-flat.webp" alt="" decoding="async" width="420" height="153"><span class="bubble">${esc(text)}</span></span>`;
+  const k = Math.min(n, 6);
+  return `<span class="saystage ${k === 1 ? "one" : "many"}" style="--n:${k}"><span class="bubble">${esc(text)}</span><img class="lyingdog" src="img/dog-towel.webp" alt="" decoding="async" width="460" height="152"></span>`;
 }
 function sayBlock(dates, text, me) {
   const tag = me ? "button" : "div", n = dates.length, chg = dates.some(sayChanged);
@@ -548,7 +549,7 @@ function renderSheet() {
     head = `<h2>${ymd(v.date)}</h2>`;
     const say = (S.draft.days[v.date] || {}).say || "";
     const sayCard = `<div class="card saycard"><p class="label"><span>いぬのセリフ</span><span class="d">朝・夜の代わりに表示</span></p>
-      <div class="saypreview">${sayStage(say || "…", 1)}</div>
+      <div class="saypreview">${sayStage(say || "…", 2)}</div>
       <input id="sayText" class="sayinput" maxlength="12" placeholder="例：茨城" value="${esc(say)}" autocomplete="off">
       <div class="sayrow"><span>この日から</span><span class="stepper"><button data-act="sayminus" aria-label="1日へらす">−</button><b id="sayDays">${S.sayDays || 1}</b><button data-act="sayplus" aria-label="1日ふやす">＋</button></span><span>日間</span></div>
       <div class="sayactions">${say ? `<button class="ghost" data-act="sayclear" data-date="${v.date}">セリフをやめる</button>` : ""}<button class="primary" data-act="sayset" data-date="${v.date}">いぬに言わせる</button></div></div>`;
