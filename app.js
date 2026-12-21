@@ -114,6 +114,16 @@ function momChanges() {
   for (let i = 1; i <= 6; i++) { const f = diff(addDays(t, i)); n += (f.wake ? 1 : 0) + (f.dinner ? 1 : 0); }
   return n;
 }
+/* お母さん側：まだ見えない日に入れられた予定（印 q）は、見えるようになっても「変更」扱いにしない */
+function absorbQuiet() {
+  let touched = false;
+  S.seen.days = S.seen.days || {};
+  Object.keys(S.server.days || {}).forEach((d) => {
+    const x = S.server.days[d];
+    if (x && x.q && !same(S.seen.days[d], x)) { S.seen.days[d] = clone(x); touched = true; }
+  });
+  if (touched) ls.set(SEEN_KEY, S.seen);
+}
 function markSeen() {
   if (ROLE !== "mom" || !S.server || !S.fresh) return;
   S.seen = clone(S.server); ls.set(SEEN_KEY, S.seen);
@@ -145,7 +155,7 @@ function changes() {
   const out = { dates: [], defaults: false };
   if (ROLE !== "me" || !S.draft || !S.server) return out;
   const t = todayIso();
-  for (let i = 0; i <= 8; i++) { const d = addDays(t, i); if (!same(S.draft.days[d], S.server.days[d])) out.dates.push(d); }
+  for (let i = 0; i <= 14; i++) { const d = addDays(t, i); if (!same(S.draft.days[d], S.server.days[d])) out.dates.push(d); }
   out.defaults = !same(S.draft.defaults, S.server.defaults);
   return out;
 }
@@ -299,6 +309,7 @@ async function refresh(keepDraft) {
     setServer({ days: j.days || {}, defaults: j.defaults || {}, momReady: j.momReady, schema: j.schema || 1 }, keepDraft);
     S.loaded = true; S.error = ""; S.fresh = true;
     if (ROLE === "mom" && !S.seen) markSeen(); // 初めて開いたときは、今の内容を基準にする
+    if (ROLE === "mom" && S.seen) absorbQuiet();
   } catch (e) {
     S.error = e.message || "読み込めませんでした";
   }
@@ -316,7 +327,8 @@ async function sendAll() {
     const res = await apiPost(payload);
     ls.set(DRAFT_KEY, null); S.draft = null;
     setServer({ days: res.days, defaults: res.defaults || {}, momReady: res.momReady, schema: 2 }, false);
-    if (res.pushed) toast("お母さんに通知しました");
+    if (res.quiet) toast("保存しました（お母さんにはまだ見えない日なので、通知はしていません）");
+    else if (res.pushed) toast("お母さんに通知しました");
     else if (!res.momReady) toast("保存しました（お母さんのスマホで通知がまだオンになっていません）");
     else toast("保存しましたが、通知に失敗しました：" + res.error);
   } catch (e) {
@@ -452,16 +464,18 @@ function dinnerCell(k, isBase) {
   const i = DINNER[k];
   return `<span class="c ${isBase ? "base" : ""}">${i.label}${i.sfx || ""}${i.sub ? `<small>${i.sub}</small>` : ""}${tag}</span>`;
 }
+const MOM_DAYS = 6, ME_DAYS = 13; // 先の予定：お母さんは6日先まで、自分は2週間先まで
 function weekList() {
   const me = ROLE === "me", t = todayIso();
-  const rows = [1, 2, 3, 4, 5, 6].map((i) => {
+  const idx = Array.from({ length: me ? ME_DAYS : MOM_DAYS }, (_, k) => k + 1);
+  const rows = idx.map((i) => {
     const d = addDays(t, i), e = eff(d), tag = me ? "button" : "div", df = diff(d);
     const was = (on, txt) => (on ? wasTag(txt) : "");
     return `<${tag} class="row ${me ? "" : "static"} ${df.wake || df.dinner ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}>
       <span class="d">${md(d)}${df.wake || df.dinner ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
       <span class="cell ${df.wake ? "on" : ""}">${wakeCell(e.wake, e.wakeBase)}${df.wake ? was(true, wakeText(df.was.wake)) : ""}</span>
       <span class="cell ${df.dinner ? "on" : ""}">${dinnerCell(e.dinner, e.dinnerBase)}${df.dinner ? was(true, dinnerText(df.was.dinner)) : ""}</span>
-      ${me ? `<span class="chev">›</span>` : ""}</${tag}>`;
+      ${me ? `<span class="chev">›</span>` : ""}</${tag}>${me && i === MOM_DAYS ? `<div class="divider">ここから先はお母さんにまだ見えません（通知もされません）</div>` : ""}`;
   }).join("");
   return `<section class="card week ${me ? "" : "static"}">
     <div class="head"><span>先の予定</span><span>朝</span><span>夜</span>${me ? "<span></span>" : ""}</div>${rows}
