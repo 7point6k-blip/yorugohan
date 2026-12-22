@@ -110,7 +110,7 @@ function diff(date) {
 function momChanges() {
   if (ROLE !== "mom") return 0;
   const t = todayIso();
-  let n = (diff(t).dinner ? 1 : 0) + (diff(t).wake ? 1 : 0);
+  let n = sayOf(t) || sayChanged(t) ? (sayChanged(t) ? 1 : 0) : (diff(t).dinner ? 1 : 0) + (diff(t).wake ? 1 : 0);
   for (let i = 1; i <= 6; i++) {
     const d = addDays(t, i);
     if (sayOf(d) || sayChanged(d)) { n += sayChanged(d) ? 1 : 0; continue; } // セリフの日は朝・夜を出さない
@@ -419,13 +419,20 @@ function mornText(w) {
   if (w.mode === "free") return `<span class="mv">無制限</span>`;
   return `<span class="mv">${hm(toMin(w.t))}<i>w</i><span class="mb">${bOf(w.t)}<i>b</i></span></span>`;
 }
+/* セリフの日の表示。自分側は押すとその日の編集が開く */
+function sayCell(d, cls, head, n) {
+  const me = ROLE === "me", tag = me ? "button" : "div", chg = sayChanged(d);
+  return `<${tag} class="${cls} ${chg ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}><span class="k">${head}${chg ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>${sayStage(sayOf(d), n)}</${tag}>`;
+}
 function todayCard() {
   const t = todayIso(), n = addDays(t, 1), dt = diff(t), dn = diff(n);
+  // 今日がセリフの日：朝・夜に分けず、カード全体でいぬがしゃべる
+  if (sayOf(t)) return sayCell(t, "card saytoday", `今日 <b>${md(t)}</b>`, 4);
   return `<section class="card today">
     <img class="plush" src="img/plush.webp" alt="" width="62" height="78" decoding="async">
     <header class="morn ${dt.wake ? "chg" : ""}"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</header>
     <div class="half ${dt.dinner ? "chg" : ""}"><span class="k">今日の夜</span>${dinnerBig(eff(t).dinner)}${dt.dinner ? wasTag(dinnerText(dt.was.dinner)) : ""}</div>
-    <div class="half ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}</div></section>`;
+    ${sayOf(n) ? sayCell(n, "half sayhalf", `明日 <b>${md(n)}</b>`, 2) : `<div class="half ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}</div>`}</section>`;
 }
 function dinnerPicker(t) {
   const cur = getT(t).dinner;
@@ -486,7 +493,7 @@ function dayRow(d, me) {
 /* 特別な日：連続して同じセリフの日はひとまとめにして、寝転がったいぬが1回だけしゃべる */
 function sayStage(text, n) {
   const k = Math.min(n, 6);
-  return `<span class="saystage ${k === 1 ? "one" : "many"}" style="--n:${k}"><span class="bubble">${esc(text)}</span><img class="lyingdog" src="img/dog-towel.webp" alt="" decoding="async" width="460" height="152"></span>`;
+  return `<span class="saystage ${k === 1 ? "one" : "many"} ${text.length > 5 ? "long" : ""}" style="--n:${k}"><span class="bubble">${esc(text)}</span><img class="lyingdog" src="img/dog-towel.webp" alt="" decoding="async" width="460" height="152"></span>`;
 }
 function sayBlock(dates, text, me) {
   const tag = me ? "button" : "div", n = dates.length, chg = dates.some(sayChanged);
@@ -531,8 +538,8 @@ function renderMe() {
   return `<header class="top">${ymd(t)}</header>${tabs}
     ${S.server && !S.server.momReady ? `<div class="card notice"><span>お母さんのスマホで、まだ通知がオンになっていません</span></div>` : ""}
     ${todayCard()}
-    <section class="card ${diff(t).dinner ? "chg" : ""}"><p class="label"><span>夜ご飯</span><span class="d">今日 ${md(t)}</span></p>${dinnerPicker("d:" + t)}</section>
-    <section class="card ${diff(n).wake ? "chg" : ""}"><p class="label"><span>起床</span><span class="d">明日 ${md(n)}</span></p>${wakePicker("d:" + n)}</section>
+    ${sayOf(t) ? "" : `<section class="card ${diff(t).dinner ? "chg" : ""}"><p class="label"><span>夜ご飯</span><span class="d">今日 ${md(t)}</span></p>${dinnerPicker("d:" + t)}</section>`}
+    ${sayOf(n) ? "" : `<section class="card ${diff(n).wake ? "chg" : ""}"><p class="label"><span>起床</span><span class="d">明日 ${md(n)}</span></p>${wakePicker("d:" + n)}</section>`}
     ${weekList()}${sendBar()}`;
 }
 function renderMom() {
