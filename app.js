@@ -430,7 +430,9 @@ function todayCard() {
   if (sayOf(t)) return sayCell(t, "card saytoday", `今日 <b>${md(t)}</b>`, 4);
   return `<section class="card today">
     <img class="plush" src="img/plush.webp" alt="" width="62" height="78" decoding="async">
-    <header class="morn ${dt.wake ? "chg" : ""}"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</header>
+    ${ROLE === "me"
+      ? `<button class="morn ${dt.wake ? "chg" : ""}" data-act="morn" aria-label="今日の朝の起床時刻を変える"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}<span class="mchev">›</span>${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</button>`
+      : `<header class="morn ${dt.wake ? "chg" : ""}"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</header>`}
     <div class="half ${dt.dinner ? "chg" : ""}"><span class="k">今日の夜</span>${dinnerBig(eff(t).dinner)}${dt.dinner ? wasTag(dinnerText(dt.was.dinner)) : ""}</div>
     ${sayOf(n) ? sayCell(n, "half sayhalf", `明日 <b>${md(n)}</b>`, 2) : `<div class="half ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}</div>`}</section>`;
 }
@@ -551,7 +553,12 @@ function renderSheet() {
   const v = S.view;
   if (!v) return "";
   let head = "", body = "";
-  if (v.type === "day") {
+  if (v.type === "morn") {
+    // 一番上の「今日の朝」から：今日の起床だけを変える
+    const df = diff(v.date);
+    head = `<h2>今日の朝 ${md(v.date)}</h2>`;
+    body = `<div class="card ${df.wake ? "chg" : ""}"><p class="label"><span>起床</span>${df.wake ? wasTag(wakeText(df.was.wake)) : ""}</p>${wakePicker("d:" + v.date)}</div>`;
+  } else if (v.type === "day") {
     const x = S.draft.days[v.date], df = diff(v.date);
     head = `<h2>${ymd(v.date)}</h2>`;
     const say = (S.draft.days[v.date] || {}).say || "";
@@ -679,6 +686,7 @@ document.addEventListener("click", (e) => {
     case "base": S.view = { type: "base" }; render(); break;
     case "send": sendAll(); break;
     case "reset": delete S.draft.days[b.dataset.date]; saveDraft(); render(); break;
+    case "morn": S.view = { type: "morn", date: todayIso() }; render(); break;
     case "sayplus": S.sayDays = Math.min(14, (S.sayDays || 1) + 1); { const el = document.getElementById("sayDays"); if (el) el.textContent = S.sayDays; } break;
     case "sayminus": S.sayDays = Math.max(1, (S.sayDays || 1) - 1); { const el = document.getElementById("sayDays"); if (el) el.textContent = S.sayDays; } break;
     case "sayset": {
