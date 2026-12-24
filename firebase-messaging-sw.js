@@ -1,5 +1,5 @@
 // アプリ本体を端末に保存して一瞬で開くため ＋ 閉じていても通知を受け取って表示するためのファイル
-const CACHE = "yorugohan-v19";
+const CACHE = "yorugohan-v20";
 const SHELL = ["./", "index.html", "app.js", "config.js", "timetable.js", "manifest.json", "img/plush.webp", "icons/icon-192.png", "icons/apple-touch-icon.png"];
 
 /* ホーム画面のアイコンに赤いバッジ（届いた通知の数）を付ける。アプリを開くと0に戻る */

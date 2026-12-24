@@ -420,6 +420,21 @@ function mornText(w) {
   return `<span class="mv">${hm(toMin(w.t))}<i>w</i><span class="mb">${bOf(w.t)}<i>b</i></span></span>`;
 }
 /* セリフの日の表示。自分側は押すとその日の編集が開く */
+/* クリスマス（12/25）：いつものカードの形のまま、赤と金で塗ってサンタ帽子のはなくろをのせる */
+const isXmas = (d) => d.slice(5) === "12-25";
+const SANTA = `<img class="santa" src="img/hanakuro-santa.webp" alt="" decoding="async" width="373" height="520">`;
+const SANTA_HEAD = `<img class="santahead" src="img/hanakuro-santa-head.webp" alt="" decoding="async" width="170" height="160">`;
+function xmasToday(t) {
+  const n = addDays(t, 1), dt = diff(t), dn = diff(n), say = sayOf(t);
+  return `<section class="card today xday">
+    <span class="xsanta" aria-hidden="true">${SANTA}</span>
+    <div class="xhero"><span class="k">今日 <b>${md(t)}</b></span><span class="xtitle">メリークリスマス</span>${say ? `<span class="xsay">${esc(say)}</span>` : ""}</div>
+    ${ROLE === "me"
+      ? `<button class="morn ${dt.wake ? "chg" : ""}" data-act="morn" aria-label="今日の朝の起床時刻を変える"><span class="k">今日の朝</span>${mornText(eff(t).wake)}<span class="mchev">›</span>${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</button>`
+      : `<header class="morn ${dt.wake ? "chg" : ""}"><span class="k">今日の朝</span>${mornText(eff(t).wake)}${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</header>`}
+    <div class="half ${dt.dinner ? "chg" : ""}"><span class="k">今日の夜</span>${dinnerBig(eff(t).dinner)}${dt.dinner ? wasTag(dinnerText(dt.was.dinner)) : ""}</div>
+    ${sayOf(n) ? sayCell(n, "half sayhalf", `明日 <b>${md(n)}</b>`, 2) : `<div class="half ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}</div>`}</section>`;
+}
 function sayCell(d, cls, head, n) {
   const me = ROLE === "me", tag = me ? "button" : "div", chg = sayChanged(d);
   return `<${tag} class="${cls} ${chg ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}><span class="k">${head}${chg ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>${sayStage(sayOf(d), n)}</${tag}>`;
@@ -427,6 +442,7 @@ function sayCell(d, cls, head, n) {
 function todayCard() {
   const t = todayIso(), n = addDays(t, 1), dt = diff(t), dn = diff(n);
   // 今日がセリフの日：朝・夜に分けず、カード全体でいぬがしゃべる
+  if (isXmas(t)) return xmasToday(t);
   if (sayOf(t)) return sayCell(t, "card saytoday", `今日 <b>${md(t)}</b>`, 4);
   return `<section class="card today">
     <img class="plush" src="img/plush.webp" alt="" width="62" height="78" decoding="async">
@@ -434,7 +450,7 @@ function todayCard() {
       ? `<button class="morn ${dt.wake ? "chg" : ""}" data-act="morn" aria-label="今日の朝の起床時刻を変える"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}<span class="mchev">›</span>${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</button>`
       : `<header class="morn ${dt.wake ? "chg" : ""}"><span class="k">今日の朝 <b>${md(t)}</b></span>${mornText(eff(t).wake)}${dt.wake ? wasTag(wakeText(dt.was.wake)) : ""}</header>`}
     <div class="half ${dt.dinner ? "chg" : ""}"><span class="k">今日の夜</span>${dinnerBig(eff(t).dinner)}${dt.dinner ? wasTag(dinnerText(dt.was.dinner)) : ""}</div>
-    ${sayOf(n) ? sayCell(n, "half sayhalf", `明日 <b>${md(n)}</b>`, 2) : `<div class="half ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}</div>`}</section>`;
+    ${sayOf(n) ? sayCell(n, "half sayhalf" + (isXmas(n) ? " xhalf" : ""), `明日 <b>${md(n)}</b>`, 2) : `<div class="half ${isXmas(n) ? "xhalf" : ""} ${dn.wake ? "chg" : ""}"><span class="k">明日の朝 <b>${md(n)}</b></span>${wakeBig(eff(n).wake)}${dn.wake ? wasTag(wakeText(dn.was.wake)) : ""}${isXmas(n) ? `<span class="xmini">${SANTA}</span>` : ""}</div>`}</section>`;
 }
 function dinnerPicker(t) {
   const cur = getT(t).dinner;
@@ -486,8 +502,10 @@ function sayChanged(d) {
 function dayRow(d, me) {
   const e = eff(d), tag = me ? "button" : "div", df = diff(d);
   const was = (on, txt) => (on ? wasTag(txt) : "");
-  return `<${tag} class="row ${me ? "" : "static"} ${df.wake || df.dinner ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}>
-    <span class="d">${md(d)}${df.wake || df.dinner ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
+  const x = isXmas(d);
+  return `<${tag} class="row ${me ? "" : "static"} ${x ? "xrow" : ""} ${df.wake || df.dinner ? "chg" : ""}" ${me ? `data-edit="${d}"` : ""}>
+    ${x ? `<span class="xpeek" aria-hidden="true">${SANTA_HEAD}</span>` : ""}
+    <span class="d">${md(d)}${x ? `<span class="xtag">クリスマス</span>` : ""}${df.wake || df.dinner ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
     <span class="cell ${df.wake ? "on" : ""}">${wakeCell(e.wake, e.wakeBase)}${df.wake ? was(true, wakeText(df.was.wake)) : ""}</span>
     <span class="cell ${df.dinner ? "on" : ""}">${dinnerCell(e.dinner, e.dinnerBase)}${df.dinner ? was(true, dinnerText(df.was.dinner)) : ""}</span>
     ${me ? `<span class="chev">›</span>` : ""}</${tag}>`;
@@ -499,6 +517,11 @@ function sayStage(text, n) {
 }
 function sayBlock(dates, text, me) {
   const tag = me ? "button" : "div", n = dates.length, chg = dates.some(sayChanged);
+  if (dates.some(isXmas)) return `<${tag} class="row xrow xsayrow ${me ? "" : "static"} ${chg ? "chg" : ""}" ${me ? `data-edit="${dates[0]}"` : ""}>
+    <span class="xpeek" aria-hidden="true">${SANTA_HEAD}</span>
+    <span class="d">${md(dates[0])}<span class="xtag">クリスマス</span>${chg ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
+    <span class="xline">${esc(text)}</span>
+    ${me ? `<span class="chev">›</span>` : ""}</${tag}>`;
   return `<${tag} class="sayblock ${me ? "" : "static"} ${chg ? "chg" : ""}" style="--n:${n}" ${me ? `data-edit="${dates[0]}"` : ""}>
     <span class="saydates">${dates.map((d) => `<span class="d">${md(d)}</span>`).join("")}${chg ? `<span class="newtag">${me ? "未送信" : "変更"}</span>` : ""}</span>
     ${sayStage(text, n)}
@@ -513,7 +536,8 @@ function weekList() {
     if (say) {
       const run = [d];
       // 同じセリフが続く日をまとめる（お母さんに見える範囲の境目では分ける）
-      while (i + run.length <= last && sayOf(addDays(t, i + run.length)) === say && !(me && i + run.length - 1 === MOM_DAYS)) run.push(addDays(t, i + run.length));
+      while (i + run.length <= last && sayOf(addDays(t, i + run.length)) === say && !(me && i + run.length - 1 === MOM_DAYS)
+        && !isXmas(addDays(t, i + run.length)) && !isXmas(run[run.length - 1])) run.push(addDays(t, i + run.length));
       html += sayBlock(run, say, me);
       i += run.length;
     } else { html += dayRow(d, me); i++; }
